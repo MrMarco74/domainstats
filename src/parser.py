@@ -7,16 +7,12 @@ import geoip2.database
 from user_agents import parse
 from datetime import datetime
 from dateutil import parser as date_parser
+from src.db_utils import is_owned_domain, is_internal_domain, get_owned_base_domains, normalize_domain
+from src.domain_split import split_domain
 
 # Configuration
 DB_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "logs.db")
 GEOIP_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "geoip", "GeoLite2-Country.mmdb")
-
-# Domain suffix used to identify internal-only admin/tool hosts (hwmon, doku,
-# llmproxy, ...) that should be excluded from traffic evaluation entirely.
-# Empty by default (no domains excluded) — set to your own internal suffix,
-# e.g. "INTERNAL_DOMAIN_SUFFIX=.internal.example.com".
-INTERNAL_DOMAIN_SUFFIX = os.getenv("INTERNAL_DOMAIN_SUFFIX", "")
 
 # Regex for Combined Log Format
 # Example: 127.0.0.1 - frank [10/Oct/2000:13:55:36 -0700] "GET /apache_pb.gif HTTP/1.0" 200 2326 "http://www.example.com/start.html" "Mozilla/4.08 [en] (Win98; I ;Nav)"
@@ -95,7 +91,9 @@ def is_active_log_file(filename: str) -> bool:
         return False
     return True
 
-def parse_log_file(file_path, domain, conn, geo_reader):
+def parse_log_file(file_path, domain, conn, geo_reader, owned_bases=None):
+    if owned_bases is None:
+        owned_bases = get_owned_base_domains(conn)
     filename = os.path.basename(file_path)
     cursor = conn.cursor()
 
@@ -187,12 +185,22 @@ def parse_log_file(file_path, domain, conn, geo_reader):
             if match:
                 data = match.groupdict()
 
-        if data and INTERNAL_DOMAIN_SUFFIX and current_domain.endswith(INTERNAL_DOMAIN_SUFFIX):
-            # Internal-only admin/tool hosts (hwmon, doku, llmproxy, ...) — not public
-            # domains, exclude from traffic evaluation entirely.
-            continue
-
         if data:
+            current_domain = normalize_domain(current_domain)
+
+            if is_internal_domain(current_domain):
+                # Internal-only admin/tool hosts (hwmon, doku, llmproxy, ...) — not public
+                # domains, exclude from traffic evaluation entirely.
+                continue
+
+            if not is_owned_domain(current_domain, owned_bases):
+                # Request host is an IP address, external scanner target, or unowned probe — ignore
+                continue
+
+            # Attribute lines of subdomains with their own docroot that the webspace
+            # logs under the base domain (path based, see domain_split.py)
+            current_domain, request_path = split_domain(current_domain, data['path'])
+
             # Basic parsing
             try:
                 if is_traefik:
@@ -219,7 +227,7 @@ def parse_log_file(file_path, domain, conn, geo_reader):
                 country,
                 dt,
                 data['method'],
-                data['path'],
+                request_path,
                 status,
                 size,
                 data['referrer'],
@@ -261,6 +269,7 @@ def parse_log_file(file_path, domain, conn, geo_reader):
 
 def main():
     conn = init_db()
+    owned_bases = get_owned_base_domains(conn)
     
     try:
         geo_reader = geoip2.database.Reader(GEOIP_PATH)
@@ -285,16 +294,20 @@ def main():
             rel_path = os.path.relpath(root, log_dir)
             domain = rel_path if rel_path != "." else "Unknown"
 
+            # Skip directories that are not owned domains (when domain is inferred from dir structure)
+            if domain != "Unknown" and not is_owned_domain(domain, owned_bases):
+                continue
+
             for file in sorted(files):
                 if ".log" in file or ".json" in file:
-                    parse_log_file(os.path.join(root, file), domain, conn, geo_reader)
+                    parse_log_file(os.path.join(root, file), domain, conn, geo_reader, owned_bases)
 
     # Registry pull stats (single, continuously growing file, lives directly in
     # /var/log/nginx/ rather than under a per-domain directory). Read directly when
     # this runs on the same host as the reverse-proxy (no scp needed).
     registry_stats_path = "/var/log/nginx/registry_stats.log"
     if os.path.exists(registry_stats_path):
-        parse_log_file(registry_stats_path, "registry", conn, geo_reader)
+        parse_log_file(registry_stats_path, "registry", conn, geo_reader, owned_bases)
 
     if geo_reader:
         geo_reader.close()

@@ -10,7 +10,7 @@ from src.db_utils import get_db
 
 # Configurable via environment variables — no redeploy needed, just restart the service.
 LLM_URL     = os.getenv("LLM_URL", "http://localhost:11434/api/generate")
-DEFAULT_MODEL = os.getenv("LLM_MODEL", "deepseek-r1:14b")
+DEFAULT_MODEL = os.getenv("LLM_MODEL", "gemma4:12b-it-qat")
 LLM_TIMEOUT   = int(os.getenv("LLM_TIMEOUT_SECONDS", "300"))   # Default: 5 Minuten
 LLM_CACHE_TTL = int(os.getenv("LLM_CACHE_TTL_HOURS", "24"))    # Default: 24 Stunden
 LLMPROXY_TOKEN = os.environ.get("LLMPROXY_TOKEN", "")          # Bearer token for llmproxy client identity (optional — IP fallback if unset)

@@ -79,9 +79,9 @@ read -r INPUT_LLM_URL
 LLM_URL="${INPUT_LLM_URL:-}"
 
 if [ -n "$LLM_URL" ]; then
-    ask "LLM model name [default: deepseek-r1:14b]:"
+    ask "LLM model name [default: gemma4:12b-it-qat]:"
     read -r INPUT_LLM_MODEL
-    LLM_MODEL="${INPUT_LLM_MODEL:-deepseek-r1:14b}"
+    LLM_MODEL="${INPUT_LLM_MODEL:-gemma4:12b-it-qat}"
 fi
 
 # GeoIP database

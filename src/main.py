@@ -11,7 +11,7 @@ from typing import List, Dict, Optional
 import stat
 import asyncio
 from src.ftp_utils import get_ftp_client, close_ftp_client
-from src.db_utils import get_db
+from src.db_utils import get_db, INTERNAL_DOMAIN_SUFFIX
 from src.integrity import IntegrityScanner
 from src.llm_utils import analyze_with_llm, prepare_security_prompt, prepare_traffic_prompt, prepare_longterm_prompt, reject_unsafe_ollama_host, normalize_ollama_base_url
 import requests
@@ -80,7 +80,13 @@ def get_combined_filter(domain: str, existing_where: bool = False, alias: str = 
         
     # 2. IP part
     ip_sql = f" {prefix}ip NOT IN (SELECT ip FROM ignored_ips)"
-    
+
+    # 3. Internal-only hosts never show up in any evaluation (see db_utils)
+    internal = INTERNAL_DOMAIN_SUFFIX.lstrip(".")
+    if internal:
+        ip_sql += f" AND NOT ({prefix}domain = ? OR {prefix}domain LIKE ?)"
+        params = params + [internal, "%." + internal]
+
     if not domain_sql:
         return f" {keyword} {ip_sql}", params
     else:

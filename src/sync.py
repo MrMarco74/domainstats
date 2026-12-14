@@ -2,7 +2,7 @@ import os
 import re
 from datetime import datetime, timedelta
 from src.ftp_utils import get_ftp_client
-from src.db_utils import get_db
+from src.db_utils import get_db, is_owned_domain, get_owned_base_domains
 
 LOCAL_RAW_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "raw")
 
@@ -15,6 +15,7 @@ def sync_logs():
     cursor.execute("SELECT value FROM settings WHERE key = 'remote_log_path'")
     row = cursor.fetchone()
     remote_log_path = row['value'] if row else os.getenv("SFTP_REMOTE_DIR", "/www_logs")
+    owned_bases = get_owned_base_domains(conn)
     conn.close()
 
     try:
@@ -26,6 +27,9 @@ def sync_logs():
             if name in ('.', '..'): continue
             if facts.get('type') == 'dir':
                 domain = name
+                if not is_owned_domain(domain, owned_bases):
+                    print(f"Skipping unowned directory: {domain}")
+                    continue
                 local_domain_dir = os.path.join(LOCAL_RAW_DIR, domain)
                 os.makedirs(local_domain_dir, exist_ok=True)
                 _sync_domain_dir(ftp, f"{remote_log_path}/{domain}", domain, local_domain_dir)

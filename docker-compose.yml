@@ -35,11 +35,24 @@ services:
       - /opt/domainstats/scripts:/app/scripts     # run_daily.sh (systemd-Timer) — adapt path
       - /opt/domainstats/.env:/app/.env:ro        # Credentials — adapt path
       - /var/log/nginx:/var/log/nginx:ro          # optional: reverse-proxy access logs, if applicable to your setup
+    networks:
+      # Join your reverse-proxy's own network so the proxy can address this
+      # container by name (http://domainstats-api:8000) instead of a docker
+      # bridge gateway IP — gateway IPs get reassigned when networks are
+      # recreated, which silently breaks the proxy. Rename/remove to taste.
+      - default
+      - proxy-net
     env_file:
       - /opt/domainstats/.env   # adapt path
     working_dir: /app
     # Storage für das logs.db braucht genug shared memory
     shm_size: "128mb"
+
+networks:
+  proxy-net:
+    # Created/owned by the reverse-proxy stack — adapt the name, or drop this
+    # section entirely if you reach the app via the published port above.
+    external: true
 
 secrets:
   ssh_key:
